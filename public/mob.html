@@ -83,6 +83,29 @@ dialog .choice b{font-size:1.35rem}
 </style>
 </head>
 <body>
+<pre id="dbg" style="display:none;font:11px/1.3 monospace;white-space:pre-wrap;color:#a3ac95;margin:0 0 8px"></pre>
+<script>
+(function(){
+  var d=function(m){var e=document.getElementById('dbg');if(e)e.textContent+=m+'\n';};
+  window.addEventListener('error',function(e){
+    var t=e.target;
+    if(t&&(t.src||t.href)) d('LOAD FAIL '+(t.src||t.href));
+    else d('ERR '+(e.message||'')+' '+(e.filename||'')+':'+(e.lineno||''));
+  },true);
+  var W=window.WebSocket;
+  var F=function(u,p){
+    d('WS '+u);
+    var s=p?new W(u,p):new W(u);
+    s.addEventListener('open',function(){d('WS open')});
+    s.addEventListener('close',function(e){d('WS close '+e.code)});
+    s.addEventListener('error',function(){d('WS error')});
+    return s;
+  };
+  F.prototype=W.prototype;
+  F.CONNECTING=0;F.OPEN=1;F.CLOSING=2;F.CLOSED=3;
+  window.WebSocket=F;
+})();
+</script>
 
 <main class="rig">
   <nav class="langbar">
@@ -192,7 +215,7 @@ var STATIONS=[
   {id:'berkut24',name:'Berkut-24',         cont:0, opts:[{f:5210,l:'day'},{f:3870,l:'night'}]}
 ];
 var HASHES={
-  buzzer:['buzzer',0], pip:['pip',0], squeakywheel:['squeaky',0], tmarker:['tmarker',0], dmarker:['dmarker',0],
+  buzzer:['buzzer',0], pipday:['pip',0], pipnight:['pip',1], squeakywheel:['squeaky',0], tmarker:['tmarker',0], dmarker:['dmarker',0],
   vega:['vega',0], katok65day:['katok65',0], katok65night:['katok65',1], zaliv52:['zaliv52',0],
   baron58day:['baron78',0], baron58night:['baron78',1], berkut24day:['berkut24',0], berkut24night:['berkut24',1]
 };
@@ -278,7 +301,19 @@ function openDn(id){
 }
 function chooseDn(l){ $('dn').close(); pick(dnId,firstIdx(stById(dnId),l)); }
 function closeDn(){ $('dn').close(); }
+// secuencia secreta para mostrar/ocultar el panel de depuración
+var SEQ=['buzzer','buzzer','buzzer','tmarker','tmarker','buzzer','tmarker'], seqIn=[];
+function seqTrack(id){
+  seqIn.push(id);
+  if (seqIn.length>SEQ.length) seqIn.shift();
+  if (seqIn.join()!=SEQ.join()) return false;
+  seqIn=[];
+  var d=$('dbg');
+  d.style.display=(d.style.display=='none')?'block':'none';
+  return true;
+}
 function pickAsk(id){
+  if (seqTrack(id)) { if ($('dn').open) $('dn').close(); return; }
   var st=stById(id);
   if (hasDN(st) && $('dn').showModal) openDn(id); else pick(id,0);
 }
