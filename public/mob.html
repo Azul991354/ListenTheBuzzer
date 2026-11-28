@@ -94,6 +94,7 @@ dialog .choice b{font-size:1.35rem}
   },true);
   var W=window.WebSocket;
   var F=function(u,p){
+    if(location.protocol=='https:') u=String(u).replace(/^ws:\/\//i,'wss://');
     d('WS '+u);
     var s=p?new W(u,p):new W(u);
     s.addEventListener('open',function(){d('WS open')});
@@ -370,6 +371,7 @@ if (HASHES[h0] && needsAsk(cur.id)) openDn(cur.id);
 
 // ----- inicialización -------------------------------
 var wvw=Math.min($('scr').clientWidth||window.innerWidth,1024);
+var nwaterfalls=1;
 var waterfallapplet=[{ div:"wfdiv", id:0, band:band, maxzoom:bandinfo[band].maxzoom, width:wvw }];
 for (var i=0;i<nbands;i++) bandinfo[i].zoom=0;
 $("ax").width=wvw;
