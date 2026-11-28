@@ -152,6 +152,8 @@ dialog .choice b{font-size:1.35rem}
       <button class="btn" onclick="zoomwf(-1)" data-i18n="zoomout"></button>
       <button class="btn" onclick="zoomwf(-2)" data-i18n="zoomin"></button>
       <button class="btn" id="wfbutton" aria-pressed="false" onclick="togglewf()"><span class="led"></span><span data-i18n="pausewf"></span></button>
+      <button class="btn" onclick="wfheight(80)" data-i18n="taller"></button>
+      <button class="btn" onclick="wfheight(-80)" data-i18n="shorter"></button>
     </div>
   </section>
 
@@ -231,7 +233,7 @@ var freq=stById(cur.id).opts[cur.opt].f;
 var skipHash=false;
 
 // ----- preferencias -------------------------------
-var prefs={noisered:1, buffer:0, lang:'en'};
+var prefs={noisered:1, buffer:0, lang:'en', wfh:0};
 try { var p=JSON.parse(localStorage.getItem('buzzer.prefs')); if (p) for (var k in p) prefs[k]=p[k]; } catch (e) {}
 function savePrefs(){ try { localStorage.setItem('buzzer.prefs',JSON.stringify(prefs)); } catch (e) {} }
 function tgl(id,on){ $(id).setAttribute('aria-pressed',on?'true':'false'); }
@@ -242,7 +244,7 @@ tgl('bufferbutton',prefs.buffer);
 var T={
  en:{langlabel:'Language',warn:'Your browser is not supported. Try Firefox, Chrome or Opera on Android, or Safari 6 or later on iOS.',
   connecting:'Connecting…',connected:'Connected',audio:'Audio',waterfall:'Waterfall',mute:'Mute',noise:'Noise reduction',squelch:'Squelch',
-  buffer:'More buffering',restart:'Restart audio',zoomout:'Zoom out',zoomin:'Zoom in',pausewf:'Pause waterfall',dbm:'dBm',peak:'dBm peak',
+  buffer:'More buffering',restart:'Restart audio',zoomout:'Zoom out',zoomin:'Zoom in',pausewf:'Pause waterfall',taller:'Taller',shorter:'Shorter',dbm:'dBm',peak:'dBm peak',
   grp_cont:'Continuous marker (24/7)',grp_msg:'Only when sending messages',day:'Day',night:'Night',
   tap:'Tap to enable audio.',enable:'Enable audio',
   busy:'The WebSDR server is busy. Try again later.',idle:'Session closed due to inactivity. Reload the page to listen again.',
@@ -254,7 +256,7 @@ var T={
   yourtime:'Your time',moscow:'Moscow',cancel:'Cancel'},
  es:{langlabel:'Idioma',warn:'Tu navegador no es compatible. Prueba con Firefox, Chrome u Opera en Android, o con Safari 6 o posterior en iOS.',
   connecting:'Conectando…',connected:'Conectado',audio:'Audio',waterfall:'Cascada',mute:'Silenciar',noise:'Reducción de ruido',squelch:'Squelch',
-  buffer:'Más búfer',restart:'Reiniciar audio',zoomout:'Alejar',zoomin:'Acercar',pausewf:'Pausar cascada',dbm:'dBm',peak:'dBm máx.',
+  buffer:'Más búfer',restart:'Reiniciar audio',zoomout:'Alejar',zoomin:'Acercar',pausewf:'Pausar cascada',taller:'Más alta',shorter:'Más baja',dbm:'dBm',peak:'dBm máx.',
   grp_cont:'Con marcador continuo (24/7)',grp_msg:'Solo al enviar mensajes',day:'Día',night:'Noche',
   tap:'Toca para activar el audio.',enable:'Activar audio',
   busy:'El servidor WebSDR está ocupado. Inténtalo de nuevo más tarde.',idle:'Sesión cerrada por inactividad. Recarga la página para volver a escuchar.',
@@ -395,6 +397,7 @@ function onready(){
   try { if (prefs.noisered) soundapplet.setparam("noisered=-100"); } catch (e) {}
   if (prefs.buffer) set_buffer1(1);
   setStatus(true);
+  autoAudio();
 }
 
 function soundappletstarted(){
@@ -407,6 +410,7 @@ function soundappletstarted(){
 function waterfallappletstarted(){
   waterfallapplet[0].setslow(8);
   bandinfo[band].zoom=bandinfo[band].maxzoom-2;
+  try { if (prefs.wfh) waterfallapplet[0].setSize(waterfallapplet[0].width,prefs.wfh); } catch (e) {}
   centerwaterfall();
   started++;
   if (started==2) onready();
@@ -525,6 +529,23 @@ function togglewf(){
 function zoomwf(d){
   try { waterfallapplet[0].setzoom(d,waterfallapplet[0].width/2); } catch (e) {}
 }
+function wfheight(d){
+  try {
+    var a=waterfallapplet[0];
+    var h=Math.max(80,Math.min(700,(prefs.wfh||a.height)+d));
+    prefs.wfh=h; savePrefs();
+    a.setSize(a.width,h);
+    centerwaterfall();
+  } catch (e) {}
+}
+// audio automático: los navegadores exigen un gesto; el primer toque en cualquier sitio lo activa
+function autoAudio(){ try { if (soundapplet) soundapplet.audioresume(); } catch (e) {} }
+function firstGesture(){
+  if (started<2) return;
+  autoAudio();
+  ['touchend','click','keydown'].forEach(function(ev){ document.removeEventListener(ev,firstGesture,true); });
+}
+['touchend','click','keydown'].forEach(function(ev){ document.addEventListener(ev,firstGesture,true); });
 function restartaudio(){
   setStatus(false);
   started--;
