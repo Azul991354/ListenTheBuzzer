@@ -372,6 +372,7 @@ if (HASHES[h0] && needsAsk(cur.id)) openDn(cur.id);
 // ----- inicialización -------------------------------
 var wvw=Math.min($('scr').clientWidth||window.innerWidth,1024);
 var nwaterfalls=1;
+var dragorigX=0, dragorigY=0, dragorigval=0;   // globales que espera websdr-waterfall.js
 var waterfallapplet=[{ div:"wfdiv", id:0, band:band, maxzoom:bandinfo[band].maxzoom, width:wvw }];
 for (var i=0;i<nbands;i++) bandinfo[i].zoom=0;
 $("ax").width=wvw;
