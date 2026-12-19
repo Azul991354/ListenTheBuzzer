@@ -79,6 +79,19 @@ dialog .times{color:var(--muted);font-size:.95rem}
 dialog .choice{margin-top:14px}
 dialog .choice .btn{flex-direction:column;justify-content:center;gap:0;text-align:center;min-height:68px}
 dialog .choice b{font-size:1.35rem}
+.row{display:flex;align-items:center;gap:12px}
+.row label{min-width:84px;color:var(--muted)}
+input[type=range]{flex:1;min-height:44px;accent-color:var(--lamp);background:transparent}
+.seg.big{margin-bottom:10px}
+.seg.big button{flex:1;min-height:48px;font-size:1rem}
+.clocks{margin:10px 0 0;color:var(--muted);font-size:.95rem}
+.evlog,.reclinks{list-style:none;margin:8px 0 0;padding:0}
+.evlog{max-height:220px;overflow:auto;font-size:.95rem}
+.evlog li{padding:6px 0;border-bottom:1px solid #2a3426}
+.evlog small{color:var(--muted)}
+.reclinks li{margin:6px 0}
+.reclinks a{color:var(--lamp)}
+.note{margin:8px 0 0;color:var(--muted);font-size:.92rem}
 @media(prefers-reduced-motion:reduce){.lamp.on{animation:none}.btn:active{transform:none}}
 </style>
 </head>
@@ -122,8 +135,9 @@ dialog .choice b{font-size:1.35rem}
   <header class="plate">
     <div class="status"><span id="lamp" class="lamp"></span><span id="status"></span></div>
     <h1 id="stationname">The Buzzer Live</h1>
-    <p class="readout"><b id="freqtxt">4625 kHz</b><span class="tag">USB</span><span class="tag" id="aliastxt">UVB-76</span></p>
+    <p class="readout"><b id="freqtxt">4625 kHz</b><span class="tag" id="modetag">USB</span><span class="tag" id="aliastxt">UVB-76</span></p>
     <div id="variants" class="variants"></div>
+    <p class="clocks" id="clocks"></p>
   </header>
 
   <section class="screen">
@@ -158,6 +172,57 @@ dialog .choice b{font-size:1.35rem}
       <button class="btn" id="specbutton" aria-pressed="true" onclick="togglespec()"><span class="led"></span><span data-i18n="specline"></span></button>
       <button class="btn" id="holdbutton" aria-pressed="false" onclick="togglehold()"><span class="led"></span><span data-i18n="peakhold"></span></button>
     </div>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="tuning"></h2>
+    <div class="seg big" role="group">
+      <button id="mode-USB" aria-pressed="true" onclick="setMode('USB')">USB</button>
+      <button id="mode-LSB" aria-pressed="false" onclick="setMode('LSB')">LSB</button>
+      <button id="mode-CW" aria-pressed="false" onclick="setMode('CW')">CW</button>
+    </div>
+    <div class="seg big" role="group">
+      <button id="bw0" aria-pressed="false" onclick="setBw(0)" data-i18n="narrow"></button>
+      <button id="bw1" aria-pressed="true" onclick="setBw(1)" data-i18n="normal"></button>
+      <button id="bw2" aria-pressed="false" onclick="setBw(2)" data-i18n="wide"></button>
+    </div>
+    <h2 data-i18n="fine"></h2>
+    <div class="grid">
+      <button class="btn" onclick="nudge(-1)">−1 kHz</button>
+      <button class="btn" onclick="nudge(1)">+1 kHz</button>
+      <button class="btn" onclick="nudge(-0.1)">−100 Hz</button>
+      <button class="btn" onclick="nudge(0.1)">+100 Hz</button>
+    </div>
+    <button class="btn" style="width:100%;margin-top:8px" onclick="resetfreq()" data-i18n="resetf"></button>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="volume"></h2>
+    <div class="row"><input type="range" id="vol" min="0" max="200" value="100" oninput="setvol(this.value)"><span id="voltxt" style="min-width:48px;text-align:right">100%</span></div>
+    <h2 data-i18n="recs"></h2>
+    <button class="btn" id="recbutton" aria-pressed="false" style="width:100%" onclick="togglerec()"><span class="led"></span><span id="reclabel" data-i18n="rec"></span><span id="rectime" style="margin-left:auto"></span></button>
+    <p class="note" id="recmsg"></p>
+    <ul class="reclinks" id="reclinks"></ul>
+    <h2 data-i18n="tools"></h2>
+    <div class="grid">
+      <button class="btn" id="wakebutton" aria-pressed="false" onclick="togglewake()"><span class="led"></span><span data-i18n="awake"></span></button>
+      <button class="btn" onclick="sharelink()" data-i18n="share"></button>
+    </div>
+    <p class="note" id="toast" style="display:none"></p>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="monitor"></h2>
+    <button class="btn" id="monbutton" aria-pressed="false" style="width:100%" onclick="togglemon()"><span class="led"></span><span data-i18n="monon"></span></button>
+    <p class="note"><span data-i18n="thr"></span>:</p>
+    <div class="seg big" role="group">
+      <button id="thr3" aria-pressed="false" onclick="setthr(3)">3 dB</button>
+      <button id="thr6" aria-pressed="true" onclick="setthr(6)">6 dB</button>
+      <button id="thr10" aria-pressed="false" onclick="setthr(10)">10 dB</button>
+    </div>
+    <p class="note" id="lastchg"></p>
+    <ul class="evlog" id="evlog"></ul>
+    <button class="btn chip" style="margin-top:8px" onclick="clearlog()" data-i18n="clearlog"></button>
   </section>
 
   <section class="panel" id="stations"></section>
@@ -196,6 +261,35 @@ try {
 if (sup_android && n.indexOf('firefox')==-1 && n.indexOf('chrome')==-1) document.getElementById("browserwarning").style.display="block";
 </script>
 
+<script>
+// Intercepta la salida de audio para poder controlar volumen y grabar
+(function(){
+  window.__vol=1; window.__master=null;
+  try { var pp=JSON.parse(localStorage.getItem('buzzer.prefs')); if (pp && typeof pp.vol=='number') window.__vol=pp.vol/100; } catch (e) {}
+  if (typeof AudioNode=='undefined' || typeof AudioDestinationNode=='undefined') return;
+  var nat=AudioNode.prototype.connect;
+  window.__nativeConnect=nat;
+  function master(ctx){
+    if (window.__master && window.__master.ctx===ctx) return window.__master;
+    var g=ctx.createGain(); g.gain.value=window.__vol;
+    var m={ctx:ctx,gain:g,msd:null};
+    nat.call(g,ctx.destination);
+    try { if (ctx.createMediaStreamDestination) { m.msd=ctx.createMediaStreamDestination(); nat.call(g,m.msd); } } catch (e) {}
+    window.__master=m;
+    return m;
+  }
+  AudioNode.prototype.connect=function(dst){
+    try {
+      if (dst instanceof AudioDestinationNode && dst.context===this.context && !this.__bypass) {
+        var m=master(this.context);
+        nat.call(this,m.gain);
+        return m.gain;
+      }
+    } catch (e) {}
+    return nat.apply(this,arguments);
+  };
+})();
+</script>
 <script src="tmp/bandinfo.js" type="text/javascript"></script>
 <script>
 //----------------------------------------------------------------------------------------
@@ -236,7 +330,7 @@ var freq=stById(cur.id).opts[cur.opt].f;
 var skipHash=false;
 
 // ----- preferencias -------------------------------
-var prefs={noisered:1, buffer:0, lang:'en', wfh:0, spec:1, hold:0};
+var prefs={noisered:1, buffer:0, lang:'en', wfh:0, spec:1, hold:0, vol:100, mon:0, thr:6, mode:'USB', bw:1};
 try { var p=JSON.parse(localStorage.getItem('buzzer.prefs')); if (p) for (var k in p) prefs[k]=p[k]; } catch (e) {}
 function savePrefs(){ try { localStorage.setItem('buzzer.prefs',JSON.stringify(prefs)); } catch (e) {} }
 function tgl(id,on){ $(id).setAttribute('aria-pressed',on?'true':'false'); }
@@ -250,7 +344,7 @@ $('specwrap').style.display=prefs.spec?'block':'none';
 var T={
  en:{langlabel:'Language',warn:'Your browser is not supported. Try Firefox, Chrome or Opera on Android, or Safari 6 or later on iOS.',
   connecting:'Connecting…',connected:'Connected',audio:'Audio',waterfall:'Waterfall',mute:'Mute',noise:'Noise reduction',squelch:'Squelch',
-  buffer:'More buffering',restart:'Restart audio',zoomout:'Zoom out',zoomin:'Zoom in',pausewf:'Pause waterfall',taller:'Taller',shorter:'Shorter',specline:'Spectrum line',peakhold:'Peak hold',dbm:'dBm',peak:'dBm peak',
+  buffer:'More buffering',restart:'Restart audio',zoomout:'Zoom out',zoomin:'Zoom in',pausewf:'Pause waterfall',taller:'Taller',shorter:'Shorter',specline:'Spectrum line',peakhold:'Peak hold',tuning:'Mode and filter',narrow:'Narrow',normal:'Normal',wide:'Wide',fine:'Fine tuning',resetf:'Back to station frequency',volume:'Volume',recs:'Recording',rec:'Record',recstop:'Stop',rec_unavail:'Recording is not available yet. Enable the audio first.',tools:'Tools',awake:'Keep screen on',share:'Share link',copied:'Link copied',monitor:'Signal monitor',monon:'Alert on signal change',thr:'Sensitivity',clearlog:'Clear log',lastchg:'Last change',never:'none yet',sigchange:'Signal change',backnorm:'Back to normal level',dbm:'dBm',peak:'dBm peak',
   grp_cont:'Continuous marker (24/7)',grp_msg:'Only when sending messages',day:'Day',night:'Night',
   tap:'Tap to enable audio.',enable:'Enable audio',
   busy:'The WebSDR server is busy. Try again later.',idle:'Session closed due to inactivity. Reload the page to listen again.',
@@ -262,7 +356,7 @@ var T={
   yourtime:'Your time',moscow:'Moscow',cancel:'Cancel'},
  es:{langlabel:'Idioma',warn:'Tu navegador no es compatible. Prueba con Firefox, Chrome u Opera en Android, o con Safari 6 o posterior en iOS.',
   connecting:'Conectando…',connected:'Conectado',audio:'Audio',waterfall:'Cascada',mute:'Silenciar',noise:'Reducción de ruido',squelch:'Squelch',
-  buffer:'Más búfer',restart:'Reiniciar audio',zoomout:'Alejar',zoomin:'Acercar',pausewf:'Pausar cascada',taller:'Más alta',shorter:'Más baja',specline:'Línea de espectro',peakhold:'Retener picos',dbm:'dBm',peak:'dBm máx.',
+  buffer:'Más búfer',restart:'Reiniciar audio',zoomout:'Alejar',zoomin:'Acercar',pausewf:'Pausar cascada',taller:'Más alta',shorter:'Más baja',specline:'Línea de espectro',peakhold:'Retener picos',tuning:'Modo y filtro',narrow:'Estrecho',normal:'Normal',wide:'Ancho',fine:'Sintonía fina',resetf:'Volver a la frecuencia de la estación',volume:'Volumen',recs:'Grabación',rec:'Grabar',recstop:'Detener',rec_unavail:'La grabación aún no está disponible. Activa primero el audio.',tools:'Herramientas',awake:'Mantener pantalla',share:'Compartir enlace',copied:'Enlace copiado',monitor:'Monitor de señal',monon:'Alerta por cambio de señal',thr:'Sensibilidad',clearlog:'Borrar registro',lastchg:'Último cambio',never:'ninguno aún',sigchange:'Cambio de señal',backnorm:'Vuelve al nivel normal',dbm:'dBm',peak:'dBm máx.',
   grp_cont:'Con marcador continuo (24/7)',grp_msg:'Solo al enviar mensajes',day:'Día',night:'Noche',
   tap:'Toca para activar el audio.',enable:'Activar audio',
   busy:'El servidor WebSDR está ocupado. Inténtalo de nuevo más tarde.',idle:'Sesión cerrada por inactividad. Recarga la página para volver a escuchar.',
@@ -565,6 +659,7 @@ function updatesmeter(){
   var s;
   try { s=soundapplet.smeter(); } catch (e) { s=0; }
   if (typeof s!='number') s=0;
+  try { monitorTick(s/100-127); } catch (e) {}
   $('numericalsmeter').textContent=(s/100-127).toFixed(1);
   $('smeterbar').style.width=pct(s);
   smeterpeaktimer--;
@@ -726,6 +821,178 @@ function specFrame(ts){
   sx.stroke();
 }
 requestAnimationFrame(specFrame);
+
+// ===== modo, filtro y sintonía fina =====
+var curMode='USB', curBw=1;
+var BW={USB:[1.5,2.4,3.3],LSB:[1.5,2.4,3.3],CW:[0.3,0.5,0.8]};
+function applyFilter(){
+  var w=BW[curMode][curBw];
+  if (curMode=='USB'){ lo=0.3; hi=0.3+w; }
+  else if (curMode=='LSB'){ lo=-(0.3+w); hi=-0.3; }
+  else { lo=0.7-w/2; hi=0.7+w/2; }
+  mode=curMode;
+  $('modetag').textContent=curMode;
+  ['USB','LSB','CW'].forEach(function(m){ $('mode-'+m).setAttribute('aria-pressed',m==curMode?'true':'false'); });
+  [0,1,2].forEach(function(i){ $('bw'+i).setAttribute('aria-pressed',i==curBw?'true':'false'); });
+  if (started>=2) { send_soundsettings_to_server(); drawaxis(); }
+}
+function setMode(m){ curMode=m; prefs.mode=m; savePrefs(); applyFilter(); }
+function setBw(i){ curBw=i; prefs.bw=i; savePrefs(); applyFilter(); }
+function nudge(d){
+  if (started<2) return;
+  setfreq(Math.round((freq+d)*1000)/1000);
+  $('freqtxt').textContent=fmt(freq)+' kHz';
+}
+function resetfreq(){ pick(cur.id,cur.opt); }
+
+// ===== volumen y grabación =====
+function setvol(v){
+  v=+v; window.__vol=v/100;
+  if (window.__master) { try { window.__master.gain.gain.value=v/100; } catch (e) {} }
+  $('voltxt').textContent=v+'%';
+  prefs.vol=v; savePrefs();
+}
+var rec=null, recChunks=[], recStart=0, recTimer=null;
+function stamp(){ return new Date().toISOString().slice(0,19).replace(/[:T]/g,'-'); }
+function recUI(){
+  tgl('recbutton',!!rec);
+  var l=$('reclabel'); l.setAttribute('data-i18n',rec?'recstop':'rec'); l.textContent=t(rec?'recstop':'rec');
+  if (!rec) $('rectime').textContent='';
+}
+function recTick(){
+  var s=Math.floor((Date.now()-recStart)/1000), m=Math.floor(s/60);
+  $('rectime').textContent=(m<10?'0':'')+m+':'+(s%60<10?'0':'')+(s%60);
+}
+function togglerec(){
+  if (rec) { try { rec.stop(); } catch (e) {} return; }
+  var m=window.__master;
+  if (!m || !m.msd || !window.MediaRecorder) { $('recmsg').textContent=t('rec_unavail'); return; }
+  $('recmsg').textContent='';
+  var types=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'], mt='';
+  for (var i=0;i<types.length;i++) { try { if (MediaRecorder.isTypeSupported(types[i])) { mt=types[i]; break; } } catch (e) {} }
+  try { rec=mt?new MediaRecorder(m.msd.stream,{mimeType:mt}):new MediaRecorder(m.msd.stream); }
+  catch (e) { rec=null; $('recmsg').textContent=t('rec_unavail'); return; }
+  recChunks=[];
+  var r=rec, f=fmt(freq);
+  r.ondataavailable=function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
+  r.onstop=function(){
+    var type=r.mimeType||mt||'audio/webm';
+    var blob=new Blob(recChunks,{type:type});
+    var ext=type.indexOf('mp4')>=0?'m4a':(type.indexOf('ogg')>=0?'ogg':'webm');
+    var name='buzzer-'+f+'kHz-'+stamp()+'.'+ext;
+    var li=document.createElement('li'), a=document.createElement('a');
+    a.href=URL.createObjectURL(blob); a.download=name; a.textContent=name;
+    li.appendChild(a); $('reclinks').insertBefore(li,$('reclinks').firstChild);
+    clearInterval(recTimer); rec=null; recUI();
+  };
+  r.start(1000); recStart=Date.now(); recTimer=setInterval(recTick,500); recTick(); recUI();
+}
+
+// ===== pantalla encendida y compartir =====
+var wl=null, wantWake=0;
+function acquireWake(){
+  try { navigator.wakeLock.request('screen').then(function(l){ wl=l; l.addEventListener('release',function(){ wl=null; }); }).catch(function(){}); } catch (e) {}
+}
+function togglewake(){
+  wantWake=1-wantWake; tgl('wakebutton',wantWake);
+  if (wantWake) acquireWake(); else if (wl) { try { wl.release(); } catch (e) {} wl=null; }
+}
+document.addEventListener('visibilitychange',function(){ if (wantWake && document.visibilityState=='visible' && !wl) acquireWake(); });
+if (!('wakeLock' in navigator)) $('wakebutton').style.display='none';
+function flash(k){ var e=$('toast'); e.textContent=t(k); e.style.display='block'; setTimeout(function(){ e.style.display='none'; },1800); }
+function sharelink(){
+  var u=location.href;
+  if (navigator.share) { navigator.share({title:document.title,url:u}).catch(function(){}); return; }
+  try { navigator.clipboard.writeText(u).then(function(){ flash('copied'); }); } catch (e) {}
+}
+
+// ===== monitor de señal, registro y relojes =====
+function tfmt(ts,tz){
+  try { return new Date(ts).toLocaleTimeString(lang=='es'?'es':'en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:tz}); } catch (e) { return ''; }
+}
+var evlog=[]; try { evlog=JSON.parse(localStorage.getItem('buzzer.log'))||[]; } catch (e) { evlog=[]; }
+function renderLog(){
+  var ul=$('evlog'); ul.innerHTML='';
+  evlog.slice().reverse().forEach(function(e){
+    var li=document.createElement('li');
+    li.textContent=tfmt(e.ts)+' · '+e.f+' kHz · '+e.m;
+    var sm=document.createElement('small');
+    sm.textContent='  ('+t('moscow')+' '+tfmt(e.ts,'Europe/Moscow')+')';
+    li.appendChild(sm); ul.appendChild(li);
+  });
+}
+function logEvent(m){
+  evlog.push({ts:Date.now(),f:fmt(freq),m:m});
+  if (evlog.length>50) evlog.shift();
+  try { localStorage.setItem('buzzer.log',JSON.stringify(evlog)); } catch (e) {}
+  renderLog();
+}
+function clearlog(){ evlog=[]; try { localStorage.removeItem('buzzer.log'); } catch (e) {} renderLog(); }
+var beepCtx=null;
+function beep(){
+  try {
+    var C=window.AudioContext||window.webkitAudioContext; if (!C) return;
+    var c=beepCtx||(beepCtx=new C()); c.resume();
+    var o=c.createOscillator(), g=c.createGain();
+    o.__bypass=true; g.__bypass=true;
+    g.gain.value=0.15; o.frequency.value=880;
+    o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime+0.4);
+  } catch (e) {}
+}
+function notify(msg){
+  try { if (navigator.vibrate) navigator.vibrate([200,100,200]); } catch (e) {}
+  try { if (window.Notification && Notification.permission=='granted') new Notification(document.title,{body:msg}); } catch (e) {}
+}
+var mon={base:null,since:0,fired:0};
+function monitorTick(db){
+  if (!prefs.mon || started<2 || db<-126) { mon.base=null; mon.since=0; mon.fired=0; return; }
+  if (mon.base===null) { mon.base=db; return; }
+  var diff=db-mon.base, now=Date.now();
+  if (Math.abs(diff)>=prefs.thr) {
+    if (!mon.since) mon.since=now;
+    if (!mon.fired && now-mon.since>=2000) {
+      mon.fired=1;
+      var msg=t('sigchange')+': '+(diff>0?'+':'')+diff.toFixed(1)+' dB ('+db.toFixed(1)+' dBm)';
+      logEvent(msg); beep(); notify(msg);
+    }
+    if (now-mon.since>20000) { mon.base=db; mon.since=0; mon.fired=0; }
+  } else {
+    if (mon.fired) logEvent(t('backnorm'));
+    mon.since=0; mon.fired=0;
+    mon.base+=(db-mon.base)*0.02;
+  }
+}
+function togglemon(){
+  prefs.mon=1-prefs.mon; tgl('monbutton',prefs.mon); savePrefs();
+  mon.base=null; mon.since=0; mon.fired=0;
+  if (prefs.mon) { try { if (window.Notification && Notification.permission=='default') Notification.requestPermission(); } catch (e) {} }
+}
+function setthr(v){
+  prefs.thr=v; savePrefs();
+  [3,6,10].forEach(function(x){ $('thr'+x).setAttribute('aria-pressed',x==v?'true':'false'); });
+}
+function agoText(ms){
+  var s=Math.floor(ms/1000), m=Math.floor(s/60), h=Math.floor(m/60);
+  var x=s<60?s+' s':(m<60?m+' min':h+' h '+(m%60)+' min');
+  return lang=='es'?'hace '+x:x+' ago';
+}
+function tick1s(){
+  var n=Date.now();
+  $('clocks').textContent='UTC '+tfmt(n,'UTC')+' · '+t('moscow')+' '+tfmt(n,'Europe/Moscow');
+  var l=evlog.length?evlog[evlog.length-1].ts:0;
+  $('lastchg').textContent=t('lastchg')+': '+(l?agoText(n-l):t('never'));
+}
+setInterval(tick1s,1000);
+
+// estado inicial de los controles nuevos
+curMode=(prefs.mode=='LSB'||prefs.mode=='CW')?prefs.mode:'USB';
+curBw=(prefs.bw===0||prefs.bw===1||prefs.bw===2)?prefs.bw:1;
+applyFilter();
+tgl('monbutton',prefs.mon);
+setthr(prefs.thr);
+$('vol').value=prefs.vol; $('voltxt').textContent=prefs.vol+'%';
+recUI(); renderLog(); tick1s();
 
 window.onresize=function(){
   wvw=Math.min($('scr').clientWidth||window.innerWidth,1024);
