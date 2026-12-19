@@ -128,6 +128,7 @@ dialog .choice b{font-size:1.35rem}
 
   <section class="screen">
     <div id="scr">
+      <div id="specwrap" style="font-size:0"><canvas id="spec" height="90"></canvas></div>
       <div style="font-size:0"><canvas id="ax" height="21"></canvas></div>
       <div id="wfdiv"></div>
       <div class="meter">
@@ -154,6 +155,8 @@ dialog .choice b{font-size:1.35rem}
       <button class="btn" id="wfbutton" aria-pressed="false" onclick="togglewf()"><span class="led"></span><span data-i18n="pausewf"></span></button>
       <button class="btn" onclick="wfheight(80)" data-i18n="taller"></button>
       <button class="btn" onclick="wfheight(-80)" data-i18n="shorter"></button>
+      <button class="btn" id="specbutton" aria-pressed="true" onclick="togglespec()"><span class="led"></span><span data-i18n="specline"></span></button>
+      <button class="btn" id="holdbutton" aria-pressed="false" onclick="togglehold()"><span class="led"></span><span data-i18n="peakhold"></span></button>
     </div>
   </section>
 
@@ -233,18 +236,21 @@ var freq=stById(cur.id).opts[cur.opt].f;
 var skipHash=false;
 
 // ----- preferencias -------------------------------
-var prefs={noisered:1, buffer:0, lang:'en', wfh:0};
+var prefs={noisered:1, buffer:0, lang:'en', wfh:0, spec:1, hold:0};
 try { var p=JSON.parse(localStorage.getItem('buzzer.prefs')); if (p) for (var k in p) prefs[k]=p[k]; } catch (e) {}
 function savePrefs(){ try { localStorage.setItem('buzzer.prefs',JSON.stringify(prefs)); } catch (e) {} }
 function tgl(id,on){ $(id).setAttribute('aria-pressed',on?'true':'false'); }
 tgl('noiseredbutton',prefs.noisered);
 tgl('bufferbutton',prefs.buffer);
+tgl('specbutton',prefs.spec);
+tgl('holdbutton',prefs.hold);
+$('specwrap').style.display=prefs.spec?'block':'none';
 
 // ----- idioma (inglés por defecto) -------------------------------
 var T={
  en:{langlabel:'Language',warn:'Your browser is not supported. Try Firefox, Chrome or Opera on Android, or Safari 6 or later on iOS.',
   connecting:'Connecting…',connected:'Connected',audio:'Audio',waterfall:'Waterfall',mute:'Mute',noise:'Noise reduction',squelch:'Squelch',
-  buffer:'More buffering',restart:'Restart audio',zoomout:'Zoom out',zoomin:'Zoom in',pausewf:'Pause waterfall',taller:'Taller',shorter:'Shorter',dbm:'dBm',peak:'dBm peak',
+  buffer:'More buffering',restart:'Restart audio',zoomout:'Zoom out',zoomin:'Zoom in',pausewf:'Pause waterfall',taller:'Taller',shorter:'Shorter',specline:'Spectrum line',peakhold:'Peak hold',dbm:'dBm',peak:'dBm peak',
   grp_cont:'Continuous marker (24/7)',grp_msg:'Only when sending messages',day:'Day',night:'Night',
   tap:'Tap to enable audio.',enable:'Enable audio',
   busy:'The WebSDR server is busy. Try again later.',idle:'Session closed due to inactivity. Reload the page to listen again.',
@@ -256,7 +262,7 @@ var T={
   yourtime:'Your time',moscow:'Moscow',cancel:'Cancel'},
  es:{langlabel:'Idioma',warn:'Tu navegador no es compatible. Prueba con Firefox, Chrome u Opera en Android, o con Safari 6 o posterior en iOS.',
   connecting:'Conectando…',connected:'Conectado',audio:'Audio',waterfall:'Cascada',mute:'Silenciar',noise:'Reducción de ruido',squelch:'Squelch',
-  buffer:'Más búfer',restart:'Reiniciar audio',zoomout:'Alejar',zoomin:'Acercar',pausewf:'Pausar cascada',taller:'Más alta',shorter:'Más baja',dbm:'dBm',peak:'dBm máx.',
+  buffer:'Más búfer',restart:'Reiniciar audio',zoomout:'Alejar',zoomin:'Acercar',pausewf:'Pausar cascada',taller:'Más alta',shorter:'Más baja',specline:'Línea de espectro',peakhold:'Retener picos',dbm:'dBm',peak:'dBm máx.',
   grp_cont:'Con marcador continuo (24/7)',grp_msg:'Solo al enviar mensajes',day:'Día',night:'Noche',
   tap:'Toca para activar el audio.',enable:'Activar audio',
   busy:'El servidor WebSDR está ocupado. Inténtalo de nuevo más tarde.',idle:'Sesión cerrada por inactividad. Recarga la página para volver a escuchar.',
@@ -377,7 +383,7 @@ var nwaterfalls=1;
 var dragorigX=0, dragorigY=0, dragorigval=0;   // globales que espera websdr-waterfall.js
 var waterfallapplet=[{ div:"wfdiv", id:0, band:band, maxzoom:bandinfo[band].maxzoom, width:wvw }];
 for (var i=0;i<nbands;i++) bandinfo[i].zoom=0;
-$("ax").width=wvw;
+$("ax").width=wvw; $("spec").width=wvw;
 
 var serveravailable=-1;
 
@@ -644,9 +650,86 @@ function drawaxis(){
   } else drawaxis_do();
 }
 
+// ----- línea de espectro (se lee de la última fila de la cascada) -------------------------------
+function togglespec(){
+  prefs.spec=1-prefs.spec; tgl('specbutton',prefs.spec); savePrefs();
+  $('specwrap').style.display=prefs.spec?'block':'none';
+}
+function togglehold(){
+  prefs.hold=1-prefs.hold; tgl('holdbutton',prefs.hold); savePrefs();
+  specPk=null;
+}
+var specSm=null, specPk=null, specLast=0, wfNewest='bottom', specLo=40, specHi=160;
+function wfCanvas(){
+  var cs=document.querySelectorAll('#wfdiv canvas'), best=null, area=0;
+  for (var i=0;i<cs.length;i++){ var a=cs[i].width*cs[i].height; if (a>area){ area=a; best=cs[i]; } }
+  return best;
+}
+function rowMean(d){
+  var s=0, n=d.length/4;
+  for (var i=0;i<d.length;i+=4) s+=0.3*d[i]+0.59*d[i+1]+0.11*d[i+2];
+  return s/n;
+}
+function specFrame(ts){
+  requestAnimationFrame(specFrame);
+  if (!prefs.spec || ts-specLast<66) return;
+  specLast=ts;
+  var cv=wfCanvas();
+  if (!cv || !cv.width || cv.height<8) return;
+  var ctx=null; try { ctx=cv.getContext('2d'); } catch (e) {}
+  if (!ctx) return;
+  var w=cv.width, h=cv.height, N=4, d;
+  try {
+    var mt=rowMean(ctx.getImageData(0,0,w,1).data), mb=rowMean(ctx.getImageData(0,h-1,w,1).data);
+    if (mt<2 && mb>=2) wfNewest='bottom'; else if (mb<2 && mt>=2) wfNewest='top';
+    d=ctx.getImageData(0,wfNewest=='bottom'?h-N:0,w,N).data;
+  } catch (e) { return; }
+  var sc=$('spec'), sx=sc.getContext('2d'), W=sc.width, H=sc.height;
+  if (!specSm || specSm.length!=W) { specSm=new Float32Array(W); specPk=null; }
+  if (!specPk) { specPk=new Float32Array(W); }
+  // luminancia media de las N filas, remuestreada al ancho del lienzo
+  var mn=1e9, mx=-1e9, x, r, v;
+  for (x=0;x<W;x++){
+    var cx=Math.min(w-1,Math.floor(x*w/W)), acc=0;
+    for (r=0;r<N;r++){ var o=(r*w+cx)*4; acc+=0.3*d[o]+0.59*d[o+1]+0.11*d[o+2]; }
+    v=acc/N;
+    specSm[x]=specSm[x]*0.55+v*0.45;
+  }
+  for (x=0;x<W;x++){
+    var a=specSm[Math.max(0,x-1)], b=specSm[x], c=specSm[Math.min(W-1,x+1)];
+    v=(a+b+c)/3;
+    if (v<mn) mn=v; if (v>mx) mx=v;
+    if (prefs.hold) specPk[x]=Math.max(v,specPk[x]-0.6); else specPk[x]=v;
+  }
+  // escala automática suave
+  specLo+=(mn-specLo)*0.05;
+  specHi+=(Math.max(mx,mn+40)-specHi)*0.05;
+  var rng=Math.max(30,specHi-specLo), top=8, bot=H-6;
+  function Y(v){ var t=(v-specLo)/rng; if (t<0) t=0; if (t>1) t=1; return bot-t*(bot-top); }
+  sx.fillStyle="#0d120c"; sx.fillRect(0,0,W,H);
+  sx.strokeStyle="#1f2a1c"; sx.lineWidth=1; sx.beginPath();
+  for (var g=1;g<4;g++){ var gy=Math.round(top+g*(bot-top)/4)+.5; sx.moveTo(0,gy); sx.lineTo(W,gy); }
+  sx.stroke();
+  sx.strokeStyle="rgba(255,167,38,.5)"; sx.beginPath(); sx.moveTo(W/2+.5,0); sx.lineTo(W/2+.5,H); sx.stroke();
+  if (mx<2) return;   // aún no hay datos
+  if (prefs.hold){
+    sx.strokeStyle="rgba(255,167,38,.75)"; sx.lineWidth=1; sx.beginPath();
+    for (x=0;x<W;x++){ var yy=Y(specPk[x]); if (x) sx.lineTo(x,yy); else sx.moveTo(x,yy); }
+    sx.stroke();
+  }
+  sx.strokeStyle="#ffffff"; sx.lineWidth=1.5; sx.beginPath();
+  for (x=0;x<W;x++){
+    var a2=specSm[Math.max(0,x-1)], b2=specSm[x], c2=specSm[Math.min(W-1,x+1)];
+    var yv=Y((a2+b2+c2)/3);
+    if (x) sx.lineTo(x,yv); else sx.moveTo(x,yv);
+  }
+  sx.stroke();
+}
+requestAnimationFrame(specFrame);
+
 window.onresize=function(){
   wvw=Math.min($('scr').clientWidth||window.innerWidth,1024);
-  $("ax").width=wvw;
+  $("ax").width=wvw; $("spec").width=wvw;
   try { waterfallapplet[0].setSize(wvw,waterfallapplet[0].height); centerwaterfall(); } catch (e) {}
   drawaxis();
 };
